@@ -150,6 +150,9 @@ export interface IAnswer {
   audio_binary?: string;
   data?: any;
   chatBoxId?: string;
+  final?: boolean;
+  start_to_think?: boolean;
+  end_to_think?: boolean;
 }
 
 export interface Docagg {

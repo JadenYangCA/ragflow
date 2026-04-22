@@ -848,10 +848,43 @@ async def use_sql(question, field_map, tenant_id, chat_mdl, quota=True, kb_ids=N
 
     def has_source_columns(columns):
         normalized_names = {str(col.get("name", "")).lower() for col in columns}
-        return "doc_id" in normalized_names and bool({"docnm_kwd", "docnm"} & normalized_names)
+        return "id" in normalized_names and "doc_id" in normalized_names and bool({"docnm_kwd", "docnm"} & normalized_names)
 
     def is_aggregate_sql(sql_text):
         return bool(re.search(r"(count|sum|avg|max|min|distinct)\s*\(", (sql_text or "").lower()))
+
+    def fetch_chunk_reference(chunk_id, fallback_doc_id=None, fallback_doc_name=None):
+        if not chunk_id:
+            return {
+                "doc_id": fallback_doc_id,
+                "docnm_kwd": fallback_doc_name,
+            }
+
+        chunk = settings.docStoreConn.get(chunk_id, index_name(tenant_id), dialog.kb_ids) or {}
+        if not chunk:
+            return {
+                "id": chunk_id,
+                "chunk_id": chunk_id,
+                "doc_id": fallback_doc_id,
+                "docnm_kwd": fallback_doc_name,
+            }
+
+        return {
+            "id": chunk.get("id", chunk_id),
+            "chunk_id": chunk.get("id", chunk_id),
+            "content": chunk.get("content_with_weight") or chunk.get("content", ""),
+            "content_with_weight": chunk.get("content_with_weight") or chunk.get("content", ""),
+            "doc_id": chunk.get("doc_id", fallback_doc_id),
+            "docnm_kwd": chunk.get("docnm_kwd") or chunk.get("docnm") or fallback_doc_name,
+            "kb_id": chunk.get("kb_id"),
+            "img_id": chunk.get("img_id"),
+            "positions": chunk.get("positions"),
+            "page_num_int": chunk.get("page_num_int"),
+            "position_int": chunk.get("position_int"),
+            "top_int": chunk.get("top_int"),
+            "doc_type_kwd": chunk.get("doc_type_kwd"),
+            "row_id": chunk.get("row_id"),
+        }
 
     def normalize_sql(sql):
         logging.debug(f"use_sql: Raw SQL from LLM: {repr(sql[:500])}")
@@ -908,7 +941,7 @@ NULL Check: json_extract_isnull(chunk_data, '$.FieldName') == false
 
 RULES:
 1. Use EXACT field names (case-sensitive) from the list below
-2. For SELECT: include doc_id, docnm, and json_extract_string() for requested fields
+2. For SELECT: include id, doc_id, docnm, and json_extract_string() for requested fields
 3. For COUNT: use COUNT(*) or COUNT(DISTINCT json_extract_string(...))
 4. Add AS alias for extracted field names
 5. DO NOT select 'content' field
@@ -922,7 +955,7 @@ RULES:
 Fields (EXACT case): {}
 {}
 Question: {}
-Write SQL using json_extract_string() with exact field names. Include doc_id, docnm for data queries. Only SQL.""".format(
+Write SQL using json_extract_string() with exact field names. Include id, doc_id, docnm for data queries. Only SQL.""".format(
             table_name,
             ", ".join(json_field_names),
             "\n".join([f"  - {field}" for field in json_field_names]),
@@ -944,7 +977,7 @@ NULL Check: json_extract_isnull(chunk_data, '$.FieldName') == false
 
 RULES:
 1. Use EXACT field names (case-sensitive) from the list below
-2. For SELECT: include doc_id, docnm_kwd, and json_extract_string() for requested fields
+2. For SELECT: include id, doc_id, docnm_kwd, and json_extract_string() for requested fields
 3. For COUNT: use COUNT(*) or COUNT(DISTINCT json_extract_string(...))
 4. Add AS alias for extracted field names
 5. DO NOT select 'content' field
@@ -958,7 +991,7 @@ RULES:
 Fields (EXACT case): {}
 {}
 Question: {}
-Write SQL using json_extract_string() with exact field names. Include doc_id, docnm_kwd for data queries. Only SQL.""".format(
+Write SQL using json_extract_string() with exact field names. Include id, doc_id, docnm_kwd for data queries. Only SQL.""".format(
             table_name,
             ", ".join(json_field_names),
             "\n".join([f"  - {field}" for field in json_field_names]),
@@ -974,13 +1007,13 @@ RULES:
 2. Quote field names starting with digit: "123_field"
 3. Add IS NOT NULL in WHERE clause when:
    - Question asks to "show me" or "display" specific columns
-4. Include doc_id/docnm in non-aggregate statement
+4. Include id/doc_id/docnm in non-aggregate statement
 5. Output ONLY the SQL, no explanations"""
         user_prompt = """Table: {}
 Available fields:
 {}
 Question: {}
-Write SQL using exact field names above. Include doc_id, docnm_kwd for data queries. Only SQL.""".format(
+Write SQL using exact field names above. Include id, doc_id, docnm_kwd for data queries. Only SQL.""".format(
             table_name,
             "\n".join([f"  - {k} ({v})" for k, v in field_map.items()]),
             question
@@ -1020,7 +1053,7 @@ Previous SQL:
 {}
 
 The previous SQL result is missing required source columns for citations.
-Rewrite SQL to keep the same query intent and include doc_id and {} in the SELECT list.
+Rewrite SQL to keep the same query intent and include id, doc_id and {} in the SELECT list.
 For extracted JSON fields, use json_extract_string(chunk_data, '$.field_name').
 Return ONLY SQL.""".format(
                 table_name,
@@ -1039,7 +1072,7 @@ Previous SQL:
 {}
 
 The previous SQL result is missing required source columns for citations.
-Rewrite SQL to keep the same query intent and include doc_id and docnm_kwd in the SELECT list.
+Rewrite SQL to keep the same query intent and include id, doc_id and docnm_kwd in the SELECT list.
 Return ONLY SQL.""".format(
                 table_name,
                 "\n".join([f"  - {k} ({v})" for k, v in field_map.items()]),
@@ -1119,13 +1152,15 @@ Please correct the error and write SQL again using json_extract_string(chunk_dat
 
     logging.debug(f"use_sql: Proceeding with {len(tbl['rows'])} rows to build answer")
 
+    chunk_id_idx = set([ii for ii, c in enumerate(tbl["columns"]) if c["name"].lower() == "id"])
     docid_idx = set([ii for ii, c in enumerate(tbl["columns"]) if c["name"].lower() == "doc_id"])
     doc_name_idx = set([ii for ii, c in enumerate(tbl["columns"]) if c["name"].lower() in ["docnm_kwd", "docnm"]])
 
     logging.debug(f"use_sql: All columns: {[(i, c['name']) for i, c in enumerate(tbl['columns'])]}")
-    logging.debug(f"use_sql: docid_idx={docid_idx}, doc_name_idx={doc_name_idx}")
+    logging.debug(f"use_sql: chunk_id_idx={chunk_id_idx}, docid_idx={docid_idx}, doc_name_idx={doc_name_idx}")
 
-    column_idx = [ii for ii in range(len(tbl["columns"])) if ii not in (docid_idx | doc_name_idx)]
+    source_idx = chunk_id_idx | docid_idx | doc_name_idx
+    column_idx = [ii for ii in range(len(tbl["columns"])) if ii not in source_idx]
 
     logging.debug(f"use_sql: column_idx={column_idx}")
     logging.debug(f"use_sql: field_map={field_map}")
@@ -1208,8 +1243,11 @@ Please correct the error and write SQL again using json_extract_string(chunk_dat
         rows = "\n".join(rows)
     rows = re.sub(r"T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+Z)?\|", "|", rows)
 
-    if not docid_idx or not doc_name_idx:
-        logging.warning(f"use_sql: SQL missing required doc_id or docnm_kwd field. docid_idx={docid_idx}, doc_name_idx={doc_name_idx}. SQL: {sql}")
+    if not chunk_id_idx or not docid_idx or not doc_name_idx:
+        logging.warning(
+            f"use_sql: SQL missing required id/doc_id/docnm_kwd field. "
+            f"chunk_id_idx={chunk_id_idx}, docid_idx={docid_idx}, doc_name_idx={doc_name_idx}. SQL: {sql}"
+        )
         # For aggregate queries (COUNT, SUM, AVG, MAX, MIN, DISTINCT), fetch doc_id, docnm_kwd separately
         # to provide source chunks, but keep the original table format answer
         if is_aggregate_sql(sql):
@@ -1222,7 +1260,7 @@ Please correct the error and write SQL again using json_extract_string(chunk_dat
             if where_match:
                 where_clause = where_match.group(1).strip()
                 # Build a query to get doc_id and docnm_kwd with the same WHERE clause
-                chunks_sql = f"select doc_id, docnm_kwd from {table_name} where {where_clause}"
+                chunks_sql = f"select id, doc_id, {expected_doc_name_column} from {table_name} where {where_clause}"
                 # Add LIMIT to avoid fetching too many chunks
                 if "limit" not in chunks_sql.lower():
                     chunks_sql += " limit 20"
@@ -1231,10 +1269,18 @@ Please correct the error and write SQL again using json_extract_string(chunk_dat
                     chunks_tbl = settings.retriever.sql_retrieval(chunks_sql, format="json")
                     if chunks_tbl.get("rows") and len(chunks_tbl["rows"]) > 0:
                         # Build chunks reference - use case-insensitive matching
+                        chunks_cid_idx = next((i for i, c in enumerate(chunks_tbl["columns"]) if c["name"].lower() == "id"), None)
                         chunks_did_idx = next((i for i, c in enumerate(chunks_tbl["columns"]) if c["name"].lower() == "doc_id"), None)
                         chunks_dn_idx = next((i for i, c in enumerate(chunks_tbl["columns"]) if c["name"].lower() in ["docnm_kwd", "docnm"]), None)
-                        if chunks_did_idx is not None and chunks_dn_idx is not None:
-                            chunks = [{"doc_id": r[chunks_did_idx], "docnm_kwd": r[chunks_dn_idx]} for r in chunks_tbl["rows"]]
+                        if chunks_cid_idx is not None and chunks_did_idx is not None and chunks_dn_idx is not None:
+                            chunks = [
+                                fetch_chunk_reference(
+                                    r[chunks_cid_idx],
+                                    fallback_doc_id=r[chunks_did_idx],
+                                    fallback_doc_name=r[chunks_dn_idx],
+                                )
+                                for r in chunks_tbl["rows"]
+                            ]
                             # Build doc_aggs
                             doc_aggs = {}
                             for r in chunks_tbl["rows"]:
@@ -1253,6 +1299,7 @@ Please correct the error and write SQL again using json_extract_string(chunk_dat
         # Fallback to table format for other cases
         return {"answer": "\n".join([columns, line, rows]), "reference": {"chunks": [], "doc_aggs": []}, "prompt": sys_prompt}
 
+    chunk_id_idx = list(chunk_id_idx)[0]
     docid_idx = list(docid_idx)[0]
     doc_name_idx = list(doc_name_idx)[0]
     doc_aggs = {}
@@ -1264,7 +1311,14 @@ Please correct the error and write SQL again using json_extract_string(chunk_dat
     result = {
         "answer": "\n".join([columns, line, rows]),
         "reference": {
-            "chunks": [{"doc_id": r[docid_idx], "docnm_kwd": r[doc_name_idx]} for r in tbl["rows"]],
+            "chunks": [
+                fetch_chunk_reference(
+                    r[chunk_id_idx],
+                    fallback_doc_id=r[docid_idx],
+                    fallback_doc_name=r[doc_name_idx],
+                )
+                for r in tbl["rows"]
+            ],
             "doc_aggs": [{"doc_id": did, "doc_name": d["doc_name"], "count": d["count"]} for did, d in doc_aggs.items()],
         },
         "prompt": sys_prompt,

@@ -31,6 +31,41 @@ import { useTranslate } from './common-hooks';
 import { useSetPaginationParams } from './route-hook';
 import { useFetchTenantInfo, useSaveSetting } from './use-user-setting-request';
 
+const thinkBlockReg = /<think>[\s\S]*?<\/think>/g;
+
+const getThinkBlocks = (answer = '') =>
+  answer.match(thinkBlockReg)?.join('') ?? '';
+
+const mergeStreamingAnswer = (prevAnswer = '', nextChunk: IAnswer) => {
+  const currentAnswer = nextChunk.answer || '';
+  const hasServerThinkTag =
+    currentAnswer.includes('<think>') || currentAnswer.includes('</think>');
+
+  let mergedAnswer = prevAnswer;
+  if (nextChunk.final) {
+    const previousThinkBlocks = getThinkBlocks(prevAnswer);
+    const finalAnswer = currentAnswer || prevAnswer;
+    mergedAnswer =
+      hasServerThinkTag || !previousThinkBlocks
+        ? finalAnswer
+        : `${previousThinkBlocks}${finalAnswer}`;
+  } else if (prevAnswer && currentAnswer.startsWith(prevAnswer)) {
+    mergedAnswer = currentAnswer;
+  } else {
+    mergedAnswer = prevAnswer + currentAnswer;
+  }
+
+  if (!hasServerThinkTag && nextChunk.start_to_think === true) {
+    mergedAnswer += '<think>';
+  }
+
+  if (!hasServerThinkTag && nextChunk.end_to_think === true) {
+    mergedAnswer += '</think>';
+  }
+
+  return mergedAnswer;
+};
+
 export function usePrevious<T>(value: T) {
   const ref = useRef<T>();
   useEffect(() => {
@@ -274,23 +309,7 @@ export const useSendMessageWithSse = () => {
                 const d = val?.data;
                 if (typeof d !== 'boolean') {
                   setAnswer((prev) => {
-                    const prevAnswer = prev.answer || '';
-                    const currentAnswer = d.answer || '';
-
-                    let newAnswer: string;
-                    if (prevAnswer && currentAnswer.startsWith(prevAnswer)) {
-                      newAnswer = currentAnswer;
-                    } else {
-                      newAnswer = prevAnswer + currentAnswer;
-                    }
-
-                    if (d.start_to_think === true) {
-                      newAnswer = newAnswer + '<think>';
-                    }
-
-                    if (d.end_to_think === true) {
-                      newAnswer = newAnswer + '</think>';
-                    }
+                    const newAnswer = mergeStreamingAnswer(prev.answer, d);
 
                     return {
                       ...d,
@@ -300,13 +319,12 @@ export const useSendMessageWithSse = () => {
                     };
                   });
                 }
-              } catch (e) {
+              } catch {
                 // Swallow parse errors silently
               }
             }
-          } catch (e) {
-            if (e instanceof DOMException && e.name === 'AbortError') {
-              console.log('Request was aborted by user or logic.');
+          } catch (error) {
+            if (error instanceof DOMException && error.name === 'AbortError') {
               break;
             }
           }
@@ -314,7 +332,7 @@ export const useSendMessageWithSse = () => {
         setDoneValue(body, true);
         resetAnswer();
         return { data: await res, response };
-      } catch (e) {
+      } catch {
         setDoneValue(body, true);
 
         resetAnswer();
@@ -357,7 +375,7 @@ export const useSpeechWithSse = (url: string = api.chatsTts) => {
         if (res?.code !== 0) {
           message.error(res?.message);
         }
-      } catch (error) {
+      } catch {
         // Swallow errors silently
       }
       return response;
