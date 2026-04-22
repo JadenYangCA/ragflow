@@ -1,2 +1,50 @@
-cd web
-npx lint-staged
+cd web || exit 1
+
+resolve_node() {
+  for candidate in \
+    "/c/Program Files/nodejs/node.exe" \
+    "/c/Users/$USERNAME/AppData/Local/Programs/nodejs/node.exe"
+  do
+    if [ -f "$candidate" ] && "$candidate" -v >/dev/null 2>&1; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+
+  if command -v node >/dev/null 2>&1; then
+    NODE_CANDIDATE="$(command -v node)"
+    if "$NODE_CANDIDATE" -v >/dev/null 2>&1; then
+      printf '%s\n' "$NODE_CANDIDATE"
+      return 0
+    fi
+  fi
+
+  return 1
+}
+
+to_wsl_path() {
+  printf '%s\n' "$1" | sed -E 's#^/([A-Za-z])/#/mnt/\L\1/#'
+}
+
+run_lint_staged_in_wsl() {
+  WSL_DIR="$(to_wsl_path "$PWD")"
+
+  if command -v wsl.exe >/dev/null 2>&1; then
+    wsl.exe -d Ubuntu-24.04 bash -lc "cd '$WSL_DIR' && node node_modules/lint-staged/bin/lint-staged.js"
+    return $?
+  fi
+
+  return 127
+}
+
+if NODE_BIN="$(resolve_node)"; then
+  "$NODE_BIN" "node_modules/lint-staged/bin/lint-staged.js"
+  exit $?
+fi
+
+if run_lint_staged_in_wsl; then
+  exit 0
+fi
+
+echo "pre-commit: unable to find a usable node runtime in Windows or WSL" >&2
+exit 127
