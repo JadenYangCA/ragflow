@@ -70,6 +70,11 @@ export default function ChatBasicSetting() {
         tooltip={t('quoteTip')}
       ></SwitchFormField>
       <SwitchFormField
+        name={'prompt_config.reasoning'}
+        label={t('reasoning')}
+        tooltip={t('reasoningTip')}
+      ></SwitchFormField>
+      <SwitchFormField
         name={'prompt_config.keyword'}
         label={t('keyword')}
         tooltip={t('keywordTip')}

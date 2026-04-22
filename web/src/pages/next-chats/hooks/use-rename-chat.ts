@@ -34,7 +34,7 @@ export const useRenameChat = () => {
         system: t('chat.systemInitialValue'),
         refine_multiturn: false,
         use_kg: false,
-        reasoning: false,
+        reasoning: true,
         parameters: [{ key: 'knowledge', optional: false }],
         toc_enhance: false,
       },

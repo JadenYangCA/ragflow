@@ -124,6 +124,9 @@ export function SingleChatBox({
           isUploading={isUploading}
           removeFile={removeFile}
           showReasoning
+          defaultEnableThinking={
+            currentDialog?.prompt_config?.reasoning ?? true
+          }
           showInternet={showInternet}
         />
         {visible && (

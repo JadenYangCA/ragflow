@@ -56,6 +56,7 @@ interface NextMessageInputProps {
   removeFile?(file: File): void;
   showReasoning?: boolean;
   showInternet?: boolean;
+  defaultEnableThinking?: boolean;
   resize?: 'none' | 'vertical' | 'horizontal' | 'both';
 }
 
@@ -74,14 +75,19 @@ export function NextMessageInput({
   removeFile,
   showReasoning = false,
   showInternet = false,
+  defaultEnableThinking = false,
 }: NextMessageInputProps) {
   const [files, setFiles] = React.useState<File[]>([]);
   const [audioInputValue, setAudioInputValue] = React.useState<string | null>(
     null,
   );
 
-  const [enableThinking, setEnableThinking] = useState(false);
+  const [enableThinking, setEnableThinking] = useState(defaultEnableThinking);
   const [enableInternet, setEnableInternet] = useState(false);
+
+  useEffect(() => {
+    setEnableThinking(Boolean(showReasoning && defaultEnableThinking));
+  }, [defaultEnableThinking, showReasoning]);
 
   const handleThinkingToggle = useCallback(() => {
     setEnableThinking((prev) => !prev);
@@ -216,6 +222,7 @@ export function NextMessageInput({
           value={value}
           onChange={onInputChange}
           placeholder={t('chat.messagePlaceholder')}
+          resize={resize}
           className="
             min-h-10 max-h-40 w-full p-0 overflow-auto
             !outline-none !border-transparent !bg-transparent !shadow-none !ring-transparent !ring-offset-transparent

@@ -295,6 +295,7 @@ export function MultipleChatBox({
   const allChatBoxLoading = [...chatBoxLoading.values()];
 
   const showInternet = useShowInternet();
+  const { data: currentDialog } = useFetchChat();
 
   const { handleInputChange, value, setValue } = useHandleMessageInputChange();
   const { handleUploadFile, isUploading, files, clearFiles, removeFile } =
@@ -373,6 +374,9 @@ export function MultipleChatBox({
           stopOutputMessage={stopOutputMessage}
           onUpload={handleUploadFile}
           showReasoning
+          defaultEnableThinking={
+            currentDialog?.prompt_config?.reasoning ?? true
+          }
           showInternet={showInternet}
           removeFile={removeFile}
           isUploading={isUploading}

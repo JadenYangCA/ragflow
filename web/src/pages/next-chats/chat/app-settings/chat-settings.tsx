@@ -54,7 +54,7 @@ export function ChatSettings({ hasSingleChatBox }: ChatSettingsProps) {
         refine_multiturn: true,
         system: '',
         parameters: [],
-        reasoning: false,
+        reasoning: true,
         cross_languages: [],
         toc_enhance: false,
       },

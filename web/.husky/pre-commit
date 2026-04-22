@@ -29,6 +29,17 @@ to_wsl_path() {
 run_lint_staged_in_wsl() {
   WSL_DIR="$(to_wsl_path "$PWD")"
 
+  for wsl_bin in \
+    "/c/Windows/System32/wsl.exe" \
+    "/c/Windows/system32/wsl.exe" \
+    "/c/Users/$USERNAME/AppData/Local/Microsoft/WindowsApps/wsl.exe"
+  do
+    if [ -f "$wsl_bin" ]; then
+      "$wsl_bin" -d Ubuntu-24.04 bash -lc "cd '$WSL_DIR' && node node_modules/lint-staged/bin/lint-staged.js"
+      return $?
+    fi
+  done
+
   if command -v wsl.exe >/dev/null 2>&1; then
     wsl.exe -d Ubuntu-24.04 bash -lc "cd '$WSL_DIR' && node node_modules/lint-staged/bin/lint-staged.js"
     return $?
@@ -42,8 +53,10 @@ if NODE_BIN="$(resolve_node)"; then
   exit $?
 fi
 
-if run_lint_staged_in_wsl; then
-  exit 0
+run_lint_staged_in_wsl
+WSL_STATUS=$?
+if [ "$WSL_STATUS" -ne 127 ]; then
+  exit "$WSL_STATUS"
 fi
 
 echo "pre-commit: unable to find a usable node runtime in Windows or WSL" >&2

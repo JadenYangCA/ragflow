@@ -64,6 +64,7 @@ _DEFAULT_PROMPT_CONFIG = {
     "parameters": [{"key": "knowledge", "optional": False}],
     "empty_response": "Sorry! No relevant content was found in the knowledge base!",
     "quote": True,
+    "reasoning": True,
     "tts": False,
     "refine_multiturn": True,
 }
