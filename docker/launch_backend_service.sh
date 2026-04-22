@@ -12,9 +12,10 @@ load_env_file() {
     # Check if .env file exists
     if [ -f "$env_file" ]; then
         echo "Loading environment variables from: $env_file"
-        # Source the .env file
+        # Source the .env file. Strip CRLF first so the script also works
+        # when the repo is checked out on Windows and executed from WSL.
         set -a
-        source "$env_file" 
+        source <(sed 's/\r$//' "$env_file")
         set +a
     else
         echo "Warning: .env file not found at: $env_file"
@@ -31,7 +32,11 @@ export PYTHONPATH=$(pwd)
 export LD_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu/
 JEMALLOC_PATH=$(pkg-config --variable=libdir jemalloc)/libjemalloc.so
 
-PY=python3
+if [ -x ".venv/bin/python" ]; then
+  PY=".venv/bin/python"
+else
+  PY=python3
+fi
 
 # Set default number of workers if WS is not set or less than 1
 if [[ -z "$WS" || $WS -lt 1 ]]; then
