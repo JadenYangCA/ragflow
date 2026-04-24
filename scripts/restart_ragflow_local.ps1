@@ -18,6 +18,7 @@ $DockerEnvFile = Join-Path $RepoRoot "docker\.env"
 $ProxyPidFile = Join-Path $LogDir "proxy_9222.pid"
 $ProxyScript = Join-Path $RepoRoot "proxy_9222.ps1"
 $WslRepoRoot = "/mnt/" + $RepoRoot.Substring(0,1).ToLower() + $RepoRoot.Substring(2).Replace("\","/")
+$script:FrontendUrl = "http://127.0.0.1:9222"
 
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 
@@ -76,11 +77,19 @@ function Stop-ProxyIfManaged {
   }
 }
 
+function Get-WslIp {
+  $wslIpOutput = (& wsl.exe -d $Distro -- hostname -I).Trim()
+  return ($wslIpOutput -split '\s+' | Where-Object { $_ } | Select-Object -First 1)
+}
+
 function Start-FrontendProxy {
+  if (-not (Test-Path $ProxyScript)) {
+    throw "Frontend proxy script not found: $ProxyScript"
+  }
+
   Stop-ProxyIfManaged
 
-  $wslIpOutput = (& wsl.exe -d $Distro -- hostname -I).Trim()
-  $wslIp = ($wslIpOutput -split '\s+' | Where-Object { $_ } | Select-Object -First 1)
+  $wslIp = Get-WslIp
   if (-not $wslIp) {
     throw "Failed to detect WSL IP for frontend proxy."
   }
@@ -90,6 +99,19 @@ function Start-FrontendProxy {
     -WindowStyle Hidden -PassThru
 
   Set-Content -Path $ProxyPidFile -Value $process.Id -Encoding ASCII
+}
+
+function Get-LogTail {
+  param(
+    [string]$Path,
+    [int]$Lines = 60
+  )
+
+  if (-not (Test-Path $Path)) {
+    return "Log file not found: $Path"
+  }
+
+  return (Get-Content -Path $Path -Tail $Lines -ErrorAction SilentlyContinue) -join [Environment]::NewLine
 }
 
 function Get-ComposeProfilesFromEnvFile {
@@ -147,12 +169,30 @@ if ($Target -in @("all", "backend")) {
 if ($Target -in @("all", "frontend")) {
   $frontendReady = Wait-HttpReady -Url "http://127.0.0.1:9222/" -TimeoutSec 20
   if (-not $frontendReady -and -not $NoProxy) {
-    Start-FrontendProxy
-    $frontendReady = Wait-HttpReady -Url "http://127.0.0.1:9222/" -TimeoutSec 30
+    try {
+      Start-FrontendProxy
+      $frontendReady = Wait-HttpReady -Url "http://127.0.0.1:9222/" -TimeoutSec 30
+    } catch {
+      Write-Warning $_.Exception.Message
+    }
   }
 
   if (-not $frontendReady) {
-    throw "Frontend did not become ready within the expected time."
+    $wslIp = Get-WslIp
+    if ($wslIp) {
+      $wslFrontendUrl = "http://${wslIp}:9222/"
+      $frontendReady = Wait-HttpReady -Url $wslFrontendUrl -TimeoutSec 10
+      if ($frontendReady) {
+        $script:FrontendUrl = $wslFrontendUrl.TrimEnd("/")
+      }
+    }
+  } else {
+    $script:FrontendUrl = "http://127.0.0.1:9222"
+  }
+
+  if (-not $frontendReady) {
+    $frontendLog = Get-LogTail -Path (Join-Path $LogDir "frontend_runner.log")
+    throw "Frontend did not become ready within the expected time.`n--- frontend_runner.log ---`n$frontendLog"
   }
 }
 
@@ -160,7 +200,7 @@ Write-Host ""
 switch ($Target) {
   "frontend" {
     Write-Host "RAGFlow frontend runner restarted."
-    Write-Host "Frontend: http://127.0.0.1:9222"
+    Write-Host "Frontend: $script:FrontendUrl"
   }
   "backend" {
     Write-Host "RAGFlow backend runner restarted."
@@ -168,7 +208,7 @@ switch ($Target) {
   }
   default {
     Write-Host "RAGFlow local services restarted."
-    Write-Host "Frontend: http://127.0.0.1:9222"
+    Write-Host "Frontend: $script:FrontendUrl"
     Write-Host "Backend : http://127.0.0.1:9380"
   }
 }

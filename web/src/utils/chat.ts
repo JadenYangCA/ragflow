@@ -102,6 +102,14 @@ const oldReg = /(#{2}[0-9\u0660-\u0669\u06F0-\u06F9]+\${2})/g;
 export const currentReg = citationMarkerReg;
 export { normalizeCitationDigits, parseCitationIndex };
 
+export const formatCitationLabel = (match: string) => {
+  const citationIndex = parseCitationIndex(match);
+  if (Number.isNaN(citationIndex)) {
+    return match;
+  }
+  return `Fig. ${citationIndex + 1}`;
+};
+
 // To be compatible with the old index matching mode
 export const replaceTextByOldReg = (text: string) => {
   return text?.replace(oldReg, (substring: string) => {

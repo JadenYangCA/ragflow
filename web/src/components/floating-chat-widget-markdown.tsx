@@ -8,6 +8,7 @@ import {
 import { IReference, IReferenceChunk } from '@/interfaces/database/chat';
 import {
   currentReg,
+  formatCitationLabel,
   parseCitationIndex,
   preprocessLaTeX,
   replaceTextByOldReg,
@@ -17,7 +18,6 @@ import {
 import { citationMarkerReg } from '@/utils/citation-utils';
 import { getExtension } from '@/utils/document-util';
 import { getDirAttribute } from '@/utils/text-direction';
-import { InfoCircleOutlined } from '@ant-design/icons';
 import classNames from 'classnames';
 import DOMPurify from 'dompurify';
 import 'katex/dist/katex.min.css';
@@ -275,7 +275,9 @@ const FloatingChatWidgetMarkdown = ({
         return (
           <Popover key={`popover-${i}`}>
             <PopoverTrigger asChild>
-              <InfoCircleOutlined className={styles.referenceIcon} />
+              <span className="text-text-secondary bg-bg-card rounded-2xl px-1 mx-1 text-nowrap inline-block">
+                {formatCitationLabel(match)}
+              </span>
             </PopoverTrigger>
             <PopoverContent>{getPopoverContent(chunkIndex)}</PopoverContent>
           </Popover>
@@ -295,9 +297,7 @@ const FloatingChatWidgetMarkdown = ({
         className="text-sm leading-relaxed space-y-2 prose-sm max-w-full"
         components={
           {
-            p: ({ children, node, ...props }: any) => (
-              <p {...props}>{children}</p>
-            ),
+            p: ({ children, ...props }: any) => <p {...props}>{children}</p>,
             'custom-typography': ({ children }: { children: string }) =>
               renderReference(children),
             code(props: any) {

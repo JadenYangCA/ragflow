@@ -20,6 +20,7 @@ import 'katex/dist/katex.min.css'; // `rehype-katex` does not import the CSS for
 
 import {
   currentReg,
+  formatCitationLabel,
   parseCitationIndex,
   preprocessLaTeX,
   replaceTextByOldReg,
@@ -333,7 +334,7 @@ function MarkdownContent({
           <HoverCard key={i}>
             <HoverCardTrigger>
               <bdi className="text-text-secondary bg-bg-card rounded-2xl px-1 mx-1 text-nowrap inline-block">
-                Fig. {chunkIndex + 1}
+                {formatCitationLabel(match)}
               </bdi>
             </HoverCardTrigger>
             <HoverCardContent className="max-w-3xl">

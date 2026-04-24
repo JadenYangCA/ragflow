@@ -18,6 +18,7 @@ import 'katex/dist/katex.min.css'; // `rehype-katex` does not import the CSS for
 
 import {
   currentReg,
+  formatCitationLabel,
   parseCitationIndex,
   preprocessLaTeX,
   replaceTextByOldReg,
@@ -84,15 +85,9 @@ const MarkdownContent = ({
   }, [reference, setDocumentIds]);
 
   const handleDocumentButtonClick = useCallback(
-    (
-      documentId: string,
-      chunk: IReferenceChunk,
-      isPdf: boolean = false,
-      documentUrl?: string,
-    ) =>
-      () => {
-        clickDocumentButton?.(documentId, chunk);
-      },
+    (documentId: string, chunk: IReferenceChunk) => () => {
+      clickDocumentButton?.(documentId, chunk);
+    },
     [clickDocumentButton],
   );
 
@@ -222,7 +217,7 @@ const MarkdownContent = ({
           <Popover>
             <PopoverTrigger>
               <span className="text-text-secondary bg-bg-card rounded-2xl px-1 mx-1 text-nowrap">
-                Fig. {chunkIndex + 1}
+                {formatCitationLabel(match)}
               </span>
             </PopoverTrigger>
             <PopoverContent className="!w-fit">
@@ -249,9 +244,7 @@ const MarkdownContent = ({
         remarkPlugins={[remarkGfm, remarkMath]}
         components={
           {
-            p: ({ children, node, ...props }: any) => (
-              <p {...props}>{children}</p>
-            ),
+            p: ({ children, ...props }: any) => <p {...props}>{children}</p>,
             'custom-typography': ({ children }: { children: string }) =>
               renderReference(children),
             code(props: any) {

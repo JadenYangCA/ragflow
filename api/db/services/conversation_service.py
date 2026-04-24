@@ -13,6 +13,7 @@
 #  See the License for the specific language governing permissions and
 #  limitations under the License.
 #
+import re
 import time
 from uuid import uuid4
 from common.constants import StatusEnum
@@ -24,6 +25,9 @@ from common.misc_utils import get_uuid
 import json
 
 from rag.prompts.generator import chunks_format
+
+
+think_block_reg = re.compile(r"<think>[\s\S]*?<\/think>")
 
 
 class ConversationService(CommonService):
@@ -66,6 +70,10 @@ class ConversationService(CommonService):
         return res
 
 
+def _get_think_blocks(answer=""):
+    return "".join(think_block_reg.findall(answer or ""))
+
+
 def structure_answer(conv, ans, message_id, session_id):
     reference = ans["reference"]
     if not isinstance(reference, dict):
@@ -95,7 +103,12 @@ def structure_answer(conv, ans, message_id, session_id):
     else:
         if is_final:
             if ans.get("answer"):
-                conv.message[-1] = {"role": "assistant", "content": ans["answer"], "created_at": time.time(), "id": message_id}
+                previous_content = conv.message[-1].get("content") or ""
+                previous_think_blocks = _get_think_blocks(previous_content)
+                final_answer = ans["answer"]
+                if previous_think_blocks and "<think>" not in final_answer:
+                    final_answer = previous_think_blocks + final_answer
+                conv.message[-1] = {"role": "assistant", "content": final_answer, "created_at": time.time(), "id": message_id}
             else:
                 conv.message[-1]["created_at"] = time.time()
                 conv.message[-1]["id"] = message_id
